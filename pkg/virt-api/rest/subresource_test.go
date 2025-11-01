@@ -1294,12 +1294,6 @@ var _ = Describe("VirtualMachineInstance Subresources", func() {
 			return
 		}
 
-		migrating := func(vmi *v1.VirtualMachineInstance) {
-			vmi.Status.MigrationState = &v1.VirtualMachineInstanceMigrationState{
-				Completed: false,
-			}
-		}
-
 		DescribeTable("Should fail pausing", func(running bool, paused bool, additionalOpts func(vmi *v1.VirtualMachineInstance), pauseOptions *v1.PauseOptions, expectedCode int, expectedError string) {
 			expectVMI(running, paused, additionalOpts)
 
@@ -1319,9 +1313,6 @@ var _ = Describe("VirtualMachineInstance Subresources", func() {
 
 			Entry("a running VMI with LivenessProbe", Running, UnPaused, withLivenessProbe, &v1.PauseOptions{}, http.StatusForbidden, "Pausing VMIs with LivenessProbe is currently not supported"),
 			Entry("a running VMI with LivenessProbe with dry-run option", Running, UnPaused, withLivenessProbe, &v1.PauseOptions{DryRun: withDryRun()}, http.StatusForbidden, "Pausing VMIs with LivenessProbe is currently not supported"),
-
-			Entry("a running VMI during migration", Running, UnPaused, migrating, &v1.PauseOptions{}, http.StatusConflict, "Cannot pause VM"),
-			Entry("a running VMI during migration with dry-run option", Running, UnPaused, migrating, &v1.PauseOptions{DryRun: withDryRun()}, http.StatusConflict, "Cannot pause VM"),
 		)
 
 		DescribeTable("Should fail unpausing due to VMI state", func(running bool, paused bool, unpauseOptions *v1.UnpauseOptions, expectedError string) {
@@ -1392,6 +1383,59 @@ var _ = Describe("VirtualMachineInstance Subresources", func() {
 			Entry("with default", &v1.UnpauseOptions{}, HaveLen(1)),
 			Entry("with dry-run option", &v1.UnpauseOptions{DryRun: withDryRun()}, BeNil()),
 		)
+
+		migrating := func(vmi *v1.VirtualMachineInstance) {
+			now := k8smetav1.Now()
+			vmi.Status.MigrationState = &v1.VirtualMachineInstanceMigrationState{
+				StartTimestamp: &now,
+				Completed:      false,
+			}
+		}
+
+		It("denies human users pausing during migration with 409", func() {
+			request.PathParameters()["name"] = testVMIName
+			request.PathParameters()["namespace"] = k8smetav1.NamespaceDefault
+
+			// non-SA identity
+			request.Request.Header = make(map[string][]string)
+			request.Request.Header["X-Remote-User"] = []string{"human-user"}
+
+			expectVMI(Running, UnPaused, migrating)
+
+			bytesRepresentation, _ := json.Marshal(&v1.PauseOptions{})
+			request.Request.Body = io.NopCloser(bytes.NewReader(bytesRepresentation))
+
+			app.PauseVMIRequestHandler(request, response)
+
+			ExpectStatusErrorWithCode(recorder, http.StatusConflict)
+			ExpectMessage(recorder, ContainSubstring("Live migration in progress: user-initiated pause is not allowed"))
+		})
+
+		It("allows ServiceAccount to pause during migration (force convergence path)", func() {
+			request.PathParameters()["name"] = testVMIName
+			request.PathParameters()["namespace"] = k8smetav1.NamespaceDefault
+
+			// SA identity
+			request.Request.Header = make(map[string][]string)
+			request.Request.Header["X-Remote-User"] = []string{"system:serviceaccount:"}
+
+			backend.AppendHandlers(
+				ghttp.CombineHandlers(
+					ghttp.VerifyRequest("PUT", "/v1/namespaces/default/virtualmachineinstances/"+testVMIName+"/pause"),
+					ghttp.RespondWith(http.StatusOK, ""),
+				),
+			)
+
+			expectVMI(Running, UnPaused, migrating)
+
+			bytesRepresentation, _ := json.Marshal(&v1.PauseOptions{})
+			request.Request.Body = io.NopCloser(bytes.NewReader(bytesRepresentation))
+
+			app.PauseVMIRequestHandler(request, response)
+
+			Expect(response.StatusCode()).To(Equal(http.StatusOK))
+			Expect(backend.ReceivedRequests()).To(HaveLen(1))
+		})
 	})
 
 	Context("Subresource api - start paused", func() {
