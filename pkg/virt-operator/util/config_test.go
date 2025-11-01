@@ -25,6 +25,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	v1 "kubevirt.io/api/core/v1"
 
 	k8sv1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/rand"
@@ -225,7 +226,7 @@ var _ = Describe("Operator Config", func() {
 		var definedEnvVars []string
 
 		setCustomImageForComponent := func(component string) string {
-			customImage := "a/kubevirt:" + component
+			customImage := "registry/kubevirt/" + component
 
 			// defining a different SHA so we make sure the custom image has precedence
 			customSha := "sha256:" + component + "fake-suffix"
@@ -285,6 +286,18 @@ var _ = Describe("Operator Config", func() {
 			Expect(parsedConfig.VirtExportProxyImage).To(Equal(exportProxyImage), errMsg)
 			Expect(parsedConfig.VirtExportServerImage).To(Equal(exportServerImage), errMsg)
 			Expect(parsedConfig.GsImage).To(Equal(gsImage), errMsg)
+		})
+
+		It("should prefer KubeVirt Spec over env", func() {
+			custom := setCustomImageForComponent("virt-operator")
+			config := GetTargetConfigFromKV(&v1.KubeVirt{
+				Spec: v1.KubeVirtSpec{
+					ImageTag:      "v1.6.2",
+					ImageRegistry: "quay.io/kubevirt",
+				},
+			})
+			Expect(config.VirtOperatorImage).To(Equal("quay.io/kubevirt/virt-operator:v1.6.2"))
+			Expect(config.VirtOperatorImage).ToNot(Equal(custom))
 		})
 
 		DescribeTable("when virt-operator image is", func(envVarName string, isValid bool) {

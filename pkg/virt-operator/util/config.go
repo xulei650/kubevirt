@@ -265,6 +265,10 @@ func getConfig(registry, tag, namespace string, additionalProperties map[string]
 
 	tagFromOperator := ""
 	imagePrefix, useStoredImagePrefix := additionalProperties[ImagePrefixKey]
+	operatorImage := ""
+	if tag == "" {
+		operatorImage = imageString
+	}
 
 	if len(matches) == 1 {
 		// only use registry from operator image if it was not given yet
@@ -296,9 +300,14 @@ func getConfig(registry, tag, namespace string, additionalProperties map[string]
 		}
 	}
 
+	if operatorImage == "" {
+		version := fmt.Sprintf(":%s", tag)
+		operatorImagePrefix := imagePrefix
+		operatorImage = fmt.Sprintf("%s/%s%s", registry, fmt.Sprintf("%s%s", operatorImagePrefix, "virt-operator"), version)
+	}
+
 	passthroughEnv := GetPassthroughEnv()
 
-	operatorImage := GetOperatorImageWithEnvVarManager(envVarManager)
 	apiImage := envVarManager.Getenv(VirtApiImageEnvName)
 	controllerImage := envVarManager.Getenv(VirtControllerImageEnvName)
 	handlerImage := envVarManager.Getenv(VirtHandlerImageEnvName)
