@@ -2193,7 +2193,7 @@ var _ = Describe("KubeVirt Operator", func() {
 			const expectedImage = "myimage123:mytag456"
 			err := kvTestData.mockEnvVarManager.Setenv(util.VirtOperatorImageEnvName, expectedImage)
 			Expect(err).ToNot(HaveOccurred())
-			config := kvTestData.getConfig("registry", "v1.1.1")
+			config := kvTestData.getConfig("", "")
 
 			job, err := kvTestData.controller.generateInstallStrategyJob(&v1.ComponentConfig{}, config)
 			Expect(err).ToNot(HaveOccurred())
@@ -3357,8 +3357,17 @@ var _ = Describe("KubeVirt Operator", func() {
 			kvTestData.BeforeTest()
 			defer kvTestData.AfterTest()
 
-			config, err := util.GetConfigFromEnv()
+			config := kvTestData.defaultConfig
+			// Mimic generateInstallStrategyJob
+			// TODO: Refactor
+			envVars := util.NewEnvVarMap(config.GetExtraEnv())
+			envVarManager := util.DefaultEnvVarManager
+			for _, envVar := range *envVars {
+				envVarManager.Setenv(envVar.Name, envVar.Value)
+			}
+			deploymentConfigJson, err := config.GetJson()
 			Expect(err).ToNot(HaveOccurred())
+			envVarManager.Setenv(util.TargetDeploymentConfig, deploymentConfigJson)
 
 			kvTestData.kubeClient.Fake.PrependReactor("create", "configmaps", func(action testing.Action) (handled bool, obj runtime.Object, err error) {
 				create, ok := action.(testing.CreateAction)

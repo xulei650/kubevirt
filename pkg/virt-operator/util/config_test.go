@@ -25,6 +25,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	v1 "kubevirt.io/api/core/v1"
 
 	k8sv1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/util/rand"
@@ -49,10 +50,20 @@ var _ = Describe("Operator Config", func() {
 	DescribeTable("Parse image", func(image string, config *KubeVirtDeploymentConfig) {
 		envVarManager.Setenv(OldOperatorImageEnvName, image)
 
-		err := VerifyEnv()
+		// Mimic generateInstallStrategyJob
+		// TODO: Refactor
+		envVars := NewEnvVarMap(config.GetExtraEnv())
+		for _, envVar := range *envVars {
+			envVarManager.Setenv(envVar.Name, envVar.Value)
+		}
+		deploymentConfigJson, err := config.GetJson()
+		Expect(err).ToNot(HaveOccurred())
+		envVarManager.Setenv(TargetDeploymentConfig, deploymentConfigJson)
+
+		err = VerifyEnv()
 		Expect(err).ToNot(HaveOccurred())
 
-		parsedConfig, err := GetConfigFromEnv()
+		parsedConfig, err := GetConfigFromEnvWithEnvVarManager(envVarManager)
 		Expect(err).ToNot(HaveOccurred())
 
 		Expect(parsedConfig.GetImageRegistry()).To(Equal(config.GetImageRegistry()), "registry should match")
@@ -138,34 +149,6 @@ var _ = Describe("Operator Config", func() {
 		})
 	})
 
-	Describe("parsing ObservedDeploymentConfig", func() {
-		It("should retrieve imagePrefix if present", func() {
-			prefix := "test-prefix-"
-			deploymentConfig := KubeVirtDeploymentConfig{}
-			deploymentConfig.ImagePrefix = prefix
-
-			blob, err := deploymentConfig.GetJson()
-			Expect(err).ToNot(HaveOccurred())
-
-			result, found, err := getImagePrefixFromDeploymentConfig(blob)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(found).To(BeTrue())
-			Expect(result).To(Equal(prefix))
-		})
-
-		It("should not error if imagePrefix is not present", func() {
-			deploymentConfig := KubeVirtDeploymentConfig{}
-
-			blob, err := deploymentConfig.GetJson()
-			Expect(err).ToNot(HaveOccurred())
-
-			result, found, err := getImagePrefixFromDeploymentConfig(blob)
-			Expect(err).ToNot(HaveOccurred())
-			Expect(found).To(BeFalse())
-			Expect(result).To(Equal(""))
-		})
-	})
-
 	Describe("creating config ID", func() {
 
 		var idMissing, idEmpty, idFilled string
@@ -225,7 +208,7 @@ var _ = Describe("Operator Config", func() {
 		var definedEnvVars []string
 
 		setCustomImageForComponent := func(component string) string {
-			customImage := "a/kubevirt:" + component
+			customImage := "registry/kubevirt/" + component
 
 			// defining a different SHA so we make sure the custom image has precedence
 			customSha := "sha256:" + component + "fake-suffix"
@@ -273,8 +256,9 @@ var _ = Describe("Operator Config", func() {
 			err := VerifyEnv()
 			Expect(err).ToNot(HaveOccurred())
 
-			parsedConfig, err := GetConfigFromEnv()
-			Expect(err).ToNot(HaveOccurred())
+			parsedConfig := GetTargetConfigFromKV(&v1.KubeVirt{
+				Spec: v1.KubeVirtSpec{},
+			})
 
 			const errMsg = "image is not set as expected"
 			Expect(parsedConfig.VirtOperatorImage).To(Equal(operatorImage), errMsg)
@@ -285,6 +269,18 @@ var _ = Describe("Operator Config", func() {
 			Expect(parsedConfig.VirtExportProxyImage).To(Equal(exportProxyImage), errMsg)
 			Expect(parsedConfig.VirtExportServerImage).To(Equal(exportServerImage), errMsg)
 			Expect(parsedConfig.GsImage).To(Equal(gsImage), errMsg)
+		})
+
+		It("should prefer KubeVirt Spec over env", func() {
+			custom := setCustomImageForComponent("virt-operator")
+			config := GetTargetConfigFromKV(&v1.KubeVirt{
+				Spec: v1.KubeVirtSpec{
+					ImageTag:      "v1.6.2",
+					ImageRegistry: "quay.io/kubevirt",
+				},
+			})
+			Expect(config.VirtOperatorImage).To(Equal("quay.io/kubevirt/virt-operator:v1.6.2"))
+			Expect(config.VirtOperatorImage).ToNot(Equal(custom))
 		})
 
 		DescribeTable("when virt-operator image is", func(envVarName string, isValid bool) {
@@ -330,8 +326,7 @@ var _ = Describe("Operator Config", func() {
 			err := VerifyEnv()
 			Expect(err).ToNot(HaveOccurred())
 
-			parsedConfig, err := GetConfigFromEnv()
-			Expect(err).ToNot(HaveOccurred())
+			parsedConfig := GetTargetConfigFromKVWithEnvVarManager(&v1.KubeVirt{}, envVarManager)
 
 			kubevirtVersion := parsedConfig.GetKubeVirtVersion()
 			Expect(kubevirtVersion).To(Equal(input.version))

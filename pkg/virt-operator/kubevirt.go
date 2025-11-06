@@ -1036,7 +1036,7 @@ func (c *KubeVirtController) syncInstallation(kv *v1.KubeVirt) error {
 	config.SetTargetDeploymentConfig(kv)
 
 	// Set the default architecture
-	config.SetDefaultArchitecture(kv)
+	operatorutil.SetDefaultArchitecture(kv)
 
 	if kv.Status.Phase == "" {
 		kv.Status.Phase = v1.KubeVirtPhaseDeploying
@@ -1062,7 +1062,7 @@ func (c *KubeVirtController) syncInstallation(kv *v1.KubeVirt) error {
 	util.AddFinalizer(kv)
 
 	//  delete old install strategies to ensure a clean re-creation
-	err = c.deleteAllOldInstallStrategies()
+	err = c.deleteAllOldInstallStrategies(config.GetKubeVirtVersion())
 	if err != nil {
 		return err
 	}
