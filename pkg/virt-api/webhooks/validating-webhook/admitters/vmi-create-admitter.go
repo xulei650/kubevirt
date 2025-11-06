@@ -1005,11 +1005,11 @@ func validateHugepagesMemoryRequests(field *k8sfield.Path, spec *v1.VirtualMachi
 		causes = append(causes, metav1.StatusCause{
 			Type: metav1.CauseTypeFieldValueInvalid,
 			Message: fmt.Sprintf("%s '%s': %s",
-				field.Child("domain", "hugepages", "size").String(),
+				field.Child("domain", "memory", "hugepages", "pageSize").String(),
 				spec.Domain.Memory.Hugepages.PageSize,
 				resource.ErrFormatWrong,
 			),
-			Field: field.Child("domain", "hugepages", "size").String(),
+			Field: field.Child("domain", "memory", "hugepages", "pageSize").String(),
 		})
 		return causes
 	}
@@ -1026,7 +1026,7 @@ func validateHugepagesMemoryRequests(field *k8sfield.Path, spec *v1.VirtualMachi
 			Message: fmt.Sprintf("%s '%s' must be equal to or larger than page size %s '%s'",
 				field.Child("domain", "resources", "requests", "memory").String(),
 				spec.Domain.Resources.Requests.Memory(),
-				field.Child("domain", "hugepages", "size").String(),
+				field.Child("domain", "memory", "hugepages", "pageSize").String(),
 				spec.Domain.Memory.Hugepages.PageSize,
 			),
 			Field: field.Child("domain", "resources", "requests", "memory").String(),
@@ -1037,7 +1037,7 @@ func validateHugepagesMemoryRequests(field *k8sfield.Path, spec *v1.VirtualMachi
 			Message: fmt.Sprintf("%s '%s' is not a multiple of the page size %s '%s'",
 				field.Child("domain", "resources", "requests", "memory").String(),
 				spec.Domain.Resources.Requests.Memory(),
-				field.Child("domain", "hugepages", "size").String(),
+				field.Child("domain", "memory", "hugepages", "pageSize").String(),
 				spec.Domain.Memory.Hugepages.PageSize,
 			),
 			Field: field.Child("domain", "resources", "requests", "memory").String(),
@@ -1199,7 +1199,7 @@ func ValidateVirtualMachineInstanceMandatoryFields(field *k8sfield.Path, spec *v
 			Type: metav1.CauseTypeFieldValueRequired,
 			Message: fmt.Sprintf("no memory requested, at least one of '%s', '%s' or '%s' must be set",
 				field.Child("domain", "memory", "guest").String(),
-				field.Child("domain", "memory", "hugepages", "size").String(),
+				field.Child("domain", "memory", "hugepages", "pageSize").String(),
 				field.Child("domain", "resources", "requests", "memory").String()),
 		})
 	}
