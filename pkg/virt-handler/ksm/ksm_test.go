@@ -1,4 +1,4 @@
-package virthandler
+package ksm
 
 /*
  * This file is part of the KubeVirt project
@@ -130,7 +130,9 @@ var _ = Describe("KSM", func() {
 			}
 			fakeClient := fake.NewSimpleClientset(node)
 			clusterConfig := generateClusterConfig(featuregate.CPUManager)
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, true)
+			handler := NewHandler(testNodeName, fakeClient.CoreV1(), clusterConfig)
+			handler.spin()
+
 			createCustomMemInfo(false)
 
 			node, err := fakeClient.CoreV1().Nodes().Get(context.TODO(), testNodeName, metav1.GetOptions{})
@@ -140,7 +142,7 @@ var _ = Describe("KSM", func() {
 			err = os.WriteFile(filepath.Join(fakeSysKSMDir, "run"), []byte("1\n"), 0644)
 			Expect(err).ToNot(HaveOccurred())
 
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+			handler.spin()
 			node, err = fakeClient.CoreV1().Nodes().Get(context.TODO(), testNodeName, metav1.GetOptions{})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(node.Labels).To(HaveKeyWithValue(kubevirtv1.KSMEnabledLabel, "false"))
@@ -191,7 +193,8 @@ var _ = Describe("KSM", func() {
 				},
 			}
 			fakeClient := fake.NewSimpleClientset(node)
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, true)
+			handler := NewHandler(testNodeName, fakeClient.CoreV1(), clusterConfig)
+			handler.spin()
 
 			node, err := fakeClient.CoreV1().Nodes().Get(context.TODO(), testNodeName, metav1.GetOptions{})
 			Expect(err).ToNot(HaveOccurred())
@@ -217,10 +220,11 @@ var _ = Describe("KSM", func() {
 			fakeClient := fake.NewSimpleClientset(node)
 			err := os.WriteFile(filepath.Join(fakeSysKSMDir, "run"), []byte(initialKsmValue), 0644)
 			Expect(err).ToNot(HaveOccurred())
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, true)
+			handler := NewHandler(testNodeName, fakeClient.CoreV1(), clusterConfig)
+			handler.spin()
 
 			createCustomMemInfo(true)
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+			handler.spin()
 
 			node, err = fakeClient.CoreV1().Nodes().Get(context.TODO(), testNodeName, metav1.GetOptions{})
 			Expect(err).ToNot(HaveOccurred())
@@ -268,43 +272,44 @@ var _ = Describe("KSM", func() {
 			}
 			fakeClient := fake.NewSimpleClientset(node)
 			createCustomMemInfo(false)
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, true)
+			handler := NewHandler(testNodeName, fakeClient.CoreV1(), clusterConfig)
+			handler.spin()
 
 			By("running a first HandleKSMUpdate and expecting no change")
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+			handler.spin()
 			expectKSMState(expected)
 
 			By("inducing memory pressure and expecting KSM to start running")
 			createCustomMemInfo(true)
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+			handler.spin()
 			expected.running = true
 			expectKSMState(expected)
 
 			By("expecting the number of pages to scan to increase every HandleKSMUpdate up to max value")
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+			handler.spin()
 			expected.pages = nPagesInitDefault + pagesBoostDefault
 			expectKSMState(expected)
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+			handler.spin()
+			handler.spin()
+			handler.spin()
 			expected.pages = nPagesMaxDefault
 			expectKSMState(expected)
 
 			By("cancelling memory pressure and expecting more sleep and a decay of the number of pages to scan")
 			createCustomMemInfo(false)
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+			handler.spin()
 			expected.pages = nPagesMaxDefault + pagesDecayDefault
 			expected.sleep = sleepMsBaselineDefault * (16 * 1024 * 1024) / (memTotal - memAvailableNoPressure)
 			expectKSMState(expected)
 			for i := 0; i < 15; i++ {
-				HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+				handler.spin()
 			}
 			expected.pages = nPagesMaxDefault + 16*pagesDecayDefault
 			expectKSMState(expected)
 
 			By("expecting KSM to stop running after enough time without memory pressure")
 			for i := 0; i < 30; i++ {
-				HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+				handler.spin()
 			}
 			expected.running = false
 			expectKSMState(expected)
@@ -334,17 +339,18 @@ var _ = Describe("KSM", func() {
 			}
 			fakeClient := fake.NewSimpleClientset(node)
 			createCustomMemInfo(false)
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, true)
+			handler := NewHandler(testNodeName, fakeClient.CoreV1(), clusterConfig)
+			handler.spin()
 
 			By("running a first HandleKSMUpdate and expecting the right values")
 			expectKSMState(expected)
 
 			By("expecting the number of pages to scan to increase every HandleKSMUpdate up to max value")
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+			handler.spin()
 			expected.pages = 166 + 123
 			expectKSMState(expected)
 			for i := 0; i < 5; i++ {
-				HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+				handler.spin()
 			}
 			expected.pages = 789
 			expectKSMState(expected)
@@ -353,11 +359,11 @@ var _ = Describe("KSM", func() {
 			data := []byte(fmt.Sprintf(`{"metadata": { "annotations": {"%s": "%s"}}}`, kubevirtv1.KSMFreePercentOverride, "0.1"))
 			_, err := fakeClient.CoreV1().Nodes().Patch(context.Background(), testNodeName, types.StrategicMergePatchType, data, metav1.PatchOptions{})
 			Expect(err).NotTo(HaveOccurred())
-			HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+			handler.spin()
 			expected.pages = 789 - 50
 			expectKSMState(expected)
 			for i := 0; i < 16; i++ {
-				HandleKSMUpdate(testNodeName, fakeClient.CoreV1(), clusterConfig, false)
+				handler.spin()
 			}
 			expected.running = false
 			expectKSMState(expected)
