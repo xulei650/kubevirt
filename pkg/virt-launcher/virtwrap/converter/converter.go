@@ -499,12 +499,12 @@ func IsPreAllocated(path string) bool {
 }
 
 // Set optimal io mode automatically
-func SetOptimalIOMode(disk *api.Disk, isPreAllocated func(path string) bool) error {
+func SetOptimalIOMode(disk *api.Disk, isPreAllocated func(path string) bool) {
 	var path string
 
 	// If the user explicitly set the io mode do nothing
 	if disk.Driver.IO != "" {
-		return nil
+		return
 	}
 
 	if disk.Source.File != "" {
@@ -512,7 +512,7 @@ func SetOptimalIOMode(disk *api.Disk, isPreAllocated func(path string) bool) err
 	} else if disk.Source.Dev != "" {
 		path = disk.Source.Dev
 	} else {
-		return nil
+		return
 	}
 
 	// O_DIRECT is needed for io="native"
@@ -527,7 +527,7 @@ func SetOptimalIOMode(disk *api.Disk, isPreAllocated func(path string) bool) err
 	if disk.Driver.IO != "" {
 		log.Log.Infof("Driver IO mode for %s set to %s", path, disk.Driver.IO)
 	}
-	return nil
+	return
 }
 
 func (n *deviceNamer) getExistingVolumeValue(key string) (string, bool) {

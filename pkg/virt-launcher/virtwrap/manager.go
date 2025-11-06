@@ -1388,10 +1388,7 @@ func (l *LibvirtDomainManager) syncDisks(
 		if err != nil {
 			return err
 		}
-		err = converter.SetOptimalIOMode(&attachDisk, converter.IsPreAllocated)
-		if err != nil {
-			return err
-		}
+		converter.SetOptimalIOMode(&attachDisk, converter.IsPreAllocated)
 
 		attachBytes, err := xml.Marshal(attachDisk)
 		if err != nil {

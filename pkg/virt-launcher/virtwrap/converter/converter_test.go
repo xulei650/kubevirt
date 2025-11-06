@@ -4085,8 +4085,7 @@ var _ = Describe("Driver Cache and IO settings", func() {
 	)
 
 	DescribeTable("should set appropriate IO modes", func(disk *api.Disk, expectedIO v1.DriverIO, isPreAllocated func(path string) bool) {
-		err := SetOptimalIOMode(disk, isPreAllocated)
-		Expect(err).ToNot(HaveOccurred())
+		SetOptimalIOMode(disk, isPreAllocated)
 		Expect(disk.Driver.IO).To(Equal(expectedIO))
 	},
 		Entry("user-specified IO", &api.Disk{Driver: &api.DiskDriver{IO: v1.IOThreads}}, v1.IOThreads, notPreAllocated),
