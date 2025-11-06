@@ -2915,6 +2915,8 @@ func validLiveUpdateDisks(oldVMSpec *virtv1.VirtualMachineSpec, vm *virtv1.Virtu
 	oldDisks := storagetypes.GetDisksByName(&oldVMSpec.Template.Spec)
 	oldVols := storagetypes.GetVolumesByName(&oldVMSpec.Template.Spec)
 	vols := storagetypes.GetVolumesByName(&vm.Spec.Template.Spec)
+	newDisks := storagetypes.GetDisksByName(&vm.Spec.Template.Spec)
+
 	// Evaluate if any disk has changed or has been added
 	for _, newDisk := range vm.Spec.Template.Spec.Domain.Devices.Disks {
 		newVolume, okNewVolume := vols[newDisk.Name]
@@ -2934,9 +2936,17 @@ func validLiveUpdateDisks(oldVMSpec *virtv1.VirtualMachineSpec, vm *virtv1.Virtu
 		}
 	}
 	// Evaluate if any disks were removed and they were hotplugged volumes
-	for _, d := range oldDisks {
-		v, ok := oldVols[d.Name]
+	for _, oldDisk := range oldDisks {
+		v, ok := oldVols[oldDisk.Name]
 		if ok && !storagetypes.IsHotplugVolume(v) {
+			return false
+		}
+
+		// if the disk and volume was removed from VM Spec and that disk was a CDRom, a restart is required
+		_, newDiskExists := newDisks[oldDisk.Name]
+		_, newVolExists := vols[oldDisk.Name]
+
+		if ok && !newDiskExists && !newVolExists && oldDisk.CDRom != nil {
 			return false
 		}
 	}
@@ -2974,11 +2984,11 @@ func (c *Controller) addRestartRequiredIfNeeded(lastSeenVMSpec *virtv1.VirtualMa
 		return false
 	}
 
-	if validLiveUpdateVolumes(&lastSeenVM.Spec, currentVM) {
-		lastSeenVM.Spec.Template.Spec.Volumes = currentVM.Spec.Template.Spec.Volumes
-	}
 	if validLiveUpdateDisks(&lastSeenVM.Spec, currentVM) {
 		lastSeenVM.Spec.Template.Spec.Domain.Devices.Disks = currentVM.Spec.Template.Spec.Domain.Devices.Disks
+	}
+	if validLiveUpdateVolumes(&lastSeenVM.Spec, currentVM) {
+		lastSeenVM.Spec.Template.Spec.Volumes = currentVM.Spec.Template.Spec.Volumes
 	}
 
 	// Ignore all the live-updatable fields by copying them over. (If the feature gate is disabled, nothing is live-updatable)
